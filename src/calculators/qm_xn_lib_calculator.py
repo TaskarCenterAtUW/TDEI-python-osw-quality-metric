@@ -142,6 +142,16 @@ def fetch_seed_graph_with_retry(polygon):
                     outcome, attempts, budget.elapsed(), budget.policy.budget_seconds)
 
 
+# The tiling library's per-tile properties (flagstones.geo.tiles_to_geodataframe), kept on
+# generated tiles under ext: names. ext:kind tells intersection tiles ("intersection") from the
+# fallback grid cells that cover the ground they leave ("fallback"), and ext:tile_id names a tile
+# the same way the library does. Supplied tiles have none of them.
+TILE_PROPERTY_NAMES = {
+    column: f"ext:{column}"
+    for column in ["tile_id", "kind", "seed_degree", "seed_node_count", "seed_osmids", "area_m2"]
+}
+
+
 class QMXNLibCalculator(QMCalculator):
     def __init__(
         self, edges_file_path: str, output_file_path: str, polygon_file_path: str = None,
@@ -297,15 +307,21 @@ class QMXNLibCalculator(QMCalculator):
     def create_tiles(
         self, bounding_polygon: BaseGeometry, graph: nx.MultiDiGraph | None, crs: str
     ) -> gpd.GeoDataFrame:
-        """Tiles covering `bounding_polygon`, geometry only, in `crs`.
+        """Tiles covering `bounding_polygon`, in `crs`, with the library's
+        properties under the names in TILE_PROPERTY_NAMES.
 
         `bounding_polygon` is in EPSG:4326. The rows are the intersection
         tiles over `graph`, then fallback grid cells over the ground they
-        leave. `graph` is None when the hull holds no road, and fallback
-        cells then cover all of it.
+        leave (`ext:kind` "intersection" or "fallback"). `graph` is None when
+        the hull holds no road, and fallback cells then cover all of it.
+        `ext:seed_osmids` joins the seed nodes' OSM ids with commas, as the
+        library's own GeoJSON export does: GeoJSON output has no portable
+        list type.
         """
         tile_set = tiles_for_polygon(bounding_polygon, graph, crs=crs, fallback=FallbackGrid())
-        return tiles_to_geodataframe(tile_set, to_crs=crs)[["geometry"]]
+        tiles = tiles_to_geodataframe(tile_set, to_crs=crs)
+        tiles["seed_osmids"] = tiles["seed_osmids"].map(lambda ids: ",".join(str(i) for i in ids))
+        return tiles[[*TILE_PROPERTY_NAMES, "geometry"]].rename(columns=TILE_PROPERTY_NAMES)
 
     def score_intersections(self, intersection_gdf, edges_gdf):
         meta = intersection_gdf.iloc[:0].copy()
@@ -359,7 +375,8 @@ class QMXNLibCalculator(QMCalculator):
                 )
 
             if self.polygon_file_path:
-                tile_gdf = gpd.read_file(self.polygon_file_path)
+                # Supplied tile properties are not carried forward.
+                tile_gdf = gpd.read_file(self.polygon_file_path)[['geometry']]
             else:
                 tile_graph = seed_graph_for_tiles(graph, bounding_polygon)
                 tile_gdf = self.create_tiles(bounding_polygon, tile_graph, self.default_projection)
@@ -368,7 +385,6 @@ class QMXNLibCalculator(QMCalculator):
                 gdf = gdf.set_crs(self.output_projection)
             gdf = gdf.to_crs(self.default_projection)
             tile_gdf = tile_gdf.to_crs(self.default_projection)
-            tile_gdf = tile_gdf[['geometry']]
             dataset_footprint = repair_reprojected(gpd.GeoSeries(
                 [bounding_polygon], crs=self.output_projection,
             ).to_crs(self.default_projection).iloc[0])

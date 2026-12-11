@@ -51,6 +51,10 @@ the debug filename adds `_intersection_scores` to its stem.
 | `ext:intersection_count` | Integer number of assigned polygons, including failed scores. It is neither the valid-score denominator nor a distinct-intersection count across tiles. |
 | `ext:scoring_algorithm_version` | `intersection-approaches-v2`. Preserve alongside cached/exported scores. An absent value means legacy/unversioned, not this version. An unfamiliar value needs explicit compatibility review. |
 | `tile_algorithm_version` | Present for generated tiles; describes tiling only. Absent for supplied tiles. Do not use it as the scoring version. |
+| `ext:kind` | Generated tiles only. `intersection` for a tile seeded on road junctions, `fallback` for a grid cell covering ground the junction tiles leave. Use this to filter fallback cells: `tra_score` and `ext:intersection_count` describe the intersections assigned to a tile, not how the tile was made. |
+| `ext:tile_id` | Generated tiles only. The tiling library's tile ID; fallback cells read `<crs>:f:<x>:<y>`. |
+| `ext:seed_degree`, `ext:seed_node_count`, `ext:seed_osmids` | Generated tiles only. The junction cluster that seeded the tile: its degree, how many OSM nodes it has, and their ids joined with commas. Fallback cells have 0, 0 and an empty string. |
+| `ext:area_m2` | Generated tiles only. The tile's area in square metres, measured in the tiling CRS before reprojection to EPSG:4326. |
 
 Accept additional properties, including `ext:*`, without rejecting the dataset.
 Read colon-containing names with bracket access, for example
