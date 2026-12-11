@@ -223,14 +223,19 @@ arithmetic mean of valid assigned polygon scores, and `ext:intersection_count` i
 the number of assigned polygons (including any whose scoring failed). Assignment
 uses polygon representative points, with polygon overlap as a fallback for tiles
 without assignments. Missing or failed scores are `-1` and are excluded from
-averages; a tile with no valid score remains `-1`. Fallback grid tiles with no
-nearby intersection also receive `-1`. Generated tiles retain
+averages; a tile with no valid score remains `-1`. Fallback grid cells take part in
+neither pass, so they always have `tra_score` `-1` and `ext:intersection_count` 0.
+A junction can still be scored on fallback ground: scoring uses the whole downloaded
+graph and tiling the graph trimmed to the hull, so a 3-way junction near the edge
+whose leg leaves the hull seeds no tile. Its polygon reaches an intersection tile
+only by overlap, or no tile. Generated tiles retain
 `tile_algorithm_version`, and the tiling library's own properties under `ext:` names:
 `ext:kind` (`intersection` for a junction tile, `fallback` for a grid cell),
 `ext:tile_id`, `ext:seed_degree`, `ext:seed_node_count`, `ext:seed_osmids`
 (comma-separated OSM node ids) and `ext:area_m2` (measured in the tiling CRS).
-Use `ext:kind` to tell fallback cells apart: `tra_score` and `ext:intersection_count`
-describe the intersections assigned to a tile, not how the tile was made.
+Use `ext:kind` to tell fallback cells apart: an intersection tile can also have
+no intersections assigned, so `tra_score` and `ext:intersection_count` don't say how
+a tile was made.
 Both final and debug outputs also include `ext:scoring_algorithm_version`, set to
 `intersection-approaches-v2` for this scoring rule. Version 2 bounds cluster
 diameter; version 1 already excluded closing sides but allowed unbounded chains

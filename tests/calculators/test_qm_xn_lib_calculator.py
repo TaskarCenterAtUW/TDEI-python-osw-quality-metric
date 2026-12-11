@@ -7,7 +7,7 @@ from unittest.mock import patch, MagicMock
 from src.calculators.qm_xn_lib_calculator import (
     QMXNLibCalculator, SCORING_ALGORITHM_VERSION, TILE_PROPERTY_NAMES, fetch_seed_graph, seed_graph_for_tiles, main,
 )
-from src.calculators.intersection_polygons import create_intersection_polygons
+from src.calculators.intersection_polygons import TILE_KIND_COLUMN, create_intersection_polygons
 from src.calculators.qm_calculator import QualityMetricResult
 import geopandas as gpd
 from shapely.geometry import LineString, MultiLineString, Polygon, Point, MultiPolygon
@@ -533,6 +533,8 @@ class TestIntersectionTiles(unittest.TestCase):
         tiles = calculator.create_tiles(self.hull, self.graph, "EPSG:32610")
         bound = gpd.GeoSeries([self.hull], crs=4326).to_crs(32610).iloc[0].buffer(1e-3)
         self.assertEqual(list(tiles.columns), [*TILE_PROPERTY_NAMES.values(), "geometry"])
+        # average_scores_to_tiles finds the fallback cells under this name
+        self.assertEqual(TILE_PROPERTY_NAMES["kind"], TILE_KIND_COLUMN)
         self.assertEqual(tiles.crs.to_epsg(), 32610)
         self.assertTrue(all(bound.covers(g) for g in tiles.geometry))
 
