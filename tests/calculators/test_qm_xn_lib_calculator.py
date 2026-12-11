@@ -5,9 +5,9 @@ from contextlib import redirect_stdout
 from io import StringIO
 from unittest.mock import patch, MagicMock
 from src.calculators.qm_xn_lib_calculator import (
-    QMXNLibCalculator, SCORING_ALGORITHM_VERSION, fetch_seed_graph, seed_graph_for_tiles, main,
+    QMXNLibCalculator, SCORING_ALGORITHM_VERSION, TILE_PROPERTY_NAMES, fetch_seed_graph, seed_graph_for_tiles, main,
 )
-from src.calculators.intersection_polygons import create_intersection_polygons
+from src.calculators.intersection_polygons import TILE_KIND_COLUMN, create_intersection_polygons
 from src.calculators.qm_calculator import QualityMetricResult
 import geopandas as gpd
 from shapely.geometry import LineString, MultiLineString, Polygon, Point, MultiPolygon
@@ -20,6 +20,7 @@ from shapely.geometry import box
 from shapely import wkt
 
 from flagstones import FallbackGrid
+from flagstones.geo import tiles_to_geodataframe
 from flagstones.osm import InsufficientResponseError, SEED_CUSTOM_FILTER, tiles_for_polygon
 
 INPUTS = os.path.join(os.path.dirname(__file__), "..", "xnqm", "inputs")
@@ -497,9 +498,24 @@ class TestIntersectionTiles(unittest.TestCase):
         fetch.assert_called_once()
         self.assertGreater(len(scored), 0)
         self.assertEqual(scored.crs.to_epsg(), 4326)
-        self.assertEqual(sorted(scored.columns), [
+        self.assertEqual(sorted(scored.columns), sorted([
             "ext:intersection_count", "ext:scoring_algorithm_version", "geometry", "tile_algorithm_version", "tra_score",
-        ])
+            *TILE_PROPERTY_NAMES.values(),
+        ]))
+        # the library's tiles, in its order: intersection tiles, then fallback cells
+        library = tiles_to_geodataframe(
+            tiles_for_polygon(self.hull, seed_graph_for_tiles(self.graph, self.hull), crs="EPSG:32610",
+                              fallback=FallbackGrid()),
+            to_crs=None,
+        )
+        self.assertEqual(scored["ext:tile_id"].tolist(), library.tile_id.tolist())
+        self.assertEqual(scored["ext:kind"].tolist(), library.kind.tolist())
+        self.assertEqual(scored["ext:seed_node_count"].tolist(), library.seed_node_count.tolist())
+        self.assertEqual(scored["ext:seed_osmids"].tolist(),
+                         [",".join(str(i) for i in ids) for ids in library.seed_osmids])
+        self.assertTrue(scored["ext:tile_id"].is_unique)
+        self.assertEqual(set(scored["ext:kind"]) - {"intersection", "fallback"}, set())
+        self.assertIn("intersection", set(scored["ext:kind"]))
         self.assertTrue((scored.tra_score.between(0, 1) | (scored.tra_score == -1)).all())
         self.assertTrue((scored['ext:intersection_count'] > 0).any())
         self.assertTrue((scored.loc[scored['ext:intersection_count'] == 0, 'tra_score'] == -1).all())
@@ -516,7 +532,9 @@ class TestIntersectionTiles(unittest.TestCase):
         calculator = QMXNLibCalculator(self.edges, "unused.geojson")
         tiles = calculator.create_tiles(self.hull, self.graph, "EPSG:32610")
         bound = gpd.GeoSeries([self.hull], crs=4326).to_crs(32610).iloc[0].buffer(1e-3)
-        self.assertEqual(list(tiles.columns), ["geometry"])
+        self.assertEqual(list(tiles.columns), [*TILE_PROPERTY_NAMES.values(), "geometry"])
+        # average_scores_to_tiles finds the fallback cells under this name
+        self.assertEqual(TILE_PROPERTY_NAMES["kind"], TILE_KIND_COLUMN)
         self.assertEqual(tiles.crs.to_epsg(), 32610)
         self.assertTrue(all(bound.covers(g) for g in tiles.geometry))
 
@@ -533,6 +551,9 @@ class TestIntersectionTiles(unittest.TestCase):
         self.assertEqual(len(scored), len(cells))
         self.assertTrue((scored.tra_score == -1).all())
         self.assertTrue((scored['ext:intersection_count'] == 0).all())
+        self.assertEqual(set(scored['ext:kind']), {'fallback'})
+        self.assertEqual(scored['ext:tile_id'].tolist(), [cell.native_id for cell in cells])
+        self.assertTrue((scored['ext:seed_node_count'] == 0).all())
         self.assertIn('generated fallback tiles', logs.output[0])
         self.assertIn(self.edges, logs.output[0])
         self.assertIn('tra_score=-1 (unavailable)', logs.output[0])
@@ -555,6 +576,7 @@ class TestIntersectionTiles(unittest.TestCase):
                 self.assertEqual(scored.tra_score.tolist(), [-1])
                 self.assertEqual(scored['ext:intersection_count'].tolist(), [0])
                 self.assertTrue(scored.geom_equals_exact(tiles.geometry, tolerance=1e-12).all())
+                self.assertFalse(set(TILE_PROPERTY_NAMES.values()) & set(scored.columns))
                 self.assertEqual(len(logs.output), 1)
                 self.assertIn('No qualifying OSM roads', logs.output[0])
                 self.assertIn('all supplied tiles', logs.output[0])

@@ -51,6 +51,10 @@ the debug filename adds `_intersection_scores` to its stem.
 | `ext:intersection_count` | Integer number of assigned polygons, including failed scores. It is neither the valid-score denominator nor a distinct-intersection count across tiles. |
 | `ext:scoring_algorithm_version` | `intersection-approaches-v2`. Preserve alongside cached/exported scores. An absent value means legacy/unversioned, not this version. An unfamiliar value needs explicit compatibility review. |
 | `tile_algorithm_version` | Present for generated tiles; describes tiling only. Absent for supplied tiles. Do not use it as the scoring version. |
+| `ext:kind` | Generated tiles only. `intersection` for a tile seeded on road junctions, `fallback` for a grid cell covering ground the junction tiles leave. Fallback cells are assigned no intersections, so they always have `tra_score` -1 and `ext:intersection_count` 0. Use this to filter them: an intersection tile can also have no intersections assigned. |
+| `ext:tile_id` | Generated tiles only. The tiling library's tile ID; fallback cells read `<crs>:f:<x>:<y>`. |
+| `ext:seed_degree`, `ext:seed_node_count`, `ext:seed_osmids` | Generated tiles only. The junction cluster that seeded the tile: its degree, how many OSM nodes it has, and their ids joined with commas. Fallback cells have 0, 0 and an empty string. |
+| `ext:area_m2` | Generated tiles only. The tile's area in square metres, measured in the tiling CRS before reprojection to EPSG:4326. |
 
 Accept additional properties, including `ext:*`, without rejecting the dataset.
 Read colon-containing names with bracket access, for example
@@ -62,7 +66,9 @@ Each tile receives the **unweighted arithmetic mean** of valid assigned polygon
 scores. A polygon's representative point determines primary assignment. Only
 tiles without primary assignments use polygon overlap as a fallback. This can
 assign a polygon to multiple tiles; tile counts and averages are not automatically
-dataset-wide intersection counts or intersection-weighted averages.
+dataset-wide intersection counts or intersection-weighted averages. Generated
+fallback grid cells take part in neither pass. A polygon whose representative point
+lies in one reaches an intersection tile only by overlap, or no tile.
 
 For assigned scores `[0, 1, -1]`, the tile score is 0.5 and its intersection count
 is 3. The count must not be used to reconstruct a pooled connectivity ratio.

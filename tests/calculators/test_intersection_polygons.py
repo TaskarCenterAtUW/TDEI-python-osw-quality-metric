@@ -428,6 +428,37 @@ class TestTileAveraging(unittest.TestCase):
         self.assertEqual(scored.tra_score.tolist(), [0.5, 0.2])
         self.assertEqual(scored.intersection_count.tolist(), [2, 1])
 
+    def test_fallback_cells_receive_no_intersections(self):
+        tiles = gpd.GeoDataFrame(
+            {'ext:kind': ['intersection', 'fallback']},
+            geometry=[box(0, 0, 10, 10), box(10, 0, 20, 10)], crs=32610,
+        )
+        polygons = gpd.GeoDataFrame(
+            {'tra_score': [0.2, 0.0]}, geometry=[box(2, 2, 4, 4), box(12, 2, 14, 4)], crs=32610,
+        )
+        scored = average_scores_to_tiles(polygons, tiles)
+        self.assertEqual(scored.tra_score.tolist(), [0.2, -1])
+        self.assertEqual(scored.intersection_count.tolist(), [1, 0])
+        self.assertEqual(scored['ext:kind'].tolist(), ['intersection', 'fallback'])
+
+    def test_polygon_centred_in_a_fallback_cell_reaches_an_unassigned_tile_by_overlap(self):
+        tiles = gpd.GeoDataFrame(
+            {'ext:kind': ['intersection', 'fallback']},
+            geometry=[box(0, 0, 10, 10), box(10, 0, 20, 10)], crs=32610,
+        )
+        # Its representative point is in the fallback cell; it overlaps the intersection tile.
+        polygons = gpd.GeoDataFrame({'tra_score': [0.6]}, geometry=[box(8, 2, 20, 4)], crs=32610)
+        scored = average_scores_to_tiles(polygons, tiles)
+        self.assertEqual(scored.tra_score.tolist(), [0.6, -1])
+        self.assertEqual(scored.intersection_count.tolist(), [1, 0])
+
+    def test_only_fallback_cells_leave_every_tile_unassigned(self):
+        tiles = gpd.GeoDataFrame({'ext:kind': ['fallback']}, geometry=[box(0, 0, 10, 10)], crs=32610)
+        polygons = gpd.GeoDataFrame({'tra_score': [0.4]}, geometry=[box(2, 2, 4, 4)], crs=32610)
+        scored = average_scores_to_tiles(polygons, tiles)
+        self.assertEqual(scored.tra_score.tolist(), [-1])
+        self.assertEqual(scored.intersection_count.tolist(), [0])
+
     def test_tiles_with_only_failed_intersections_have_no_valid_score(self):
         tiles = gpd.GeoDataFrame(geometry=[box(0, 0, 10, 10)], crs=32610)
         polygons = gpd.GeoDataFrame({'tra_score': [-1]}, geometry=[box(2, 2, 4, 4)], crs=32610)

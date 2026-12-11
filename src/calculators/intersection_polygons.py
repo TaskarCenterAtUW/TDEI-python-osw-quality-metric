@@ -23,6 +23,10 @@ DIAGNOSTIC_PROPERTY_NAMES = {
     column: f"ext:{column}"
     for column in POLYGON_COLUMNS + ["intersection_count", "total_edges", "connect_edges"]
 }
+# Generated tiles say how they were made: "intersection" for a tile seeded on road junctions,
+# "fallback" for a grid cell covering ground the junction tiles leave. Supplied tiles have no kind.
+TILE_KIND_COLUMN = "ext:kind"
+FALLBACK_TILE_KIND = "fallback"
 
 
 def normalize_vector(dx, dy):
@@ -260,18 +264,29 @@ def create_intersection_polygons(
 
 
 def average_scores_to_tiles(intersections, tiles):
-    """Average valid scores; otherwise-unassigned tiles use polygon overlaps."""
+    """Average valid scores; otherwise-unassigned tiles use polygon overlaps.
+
+    Fallback grid cells (TILE_KIND_COLUMN is FALLBACK_TILE_KIND) take part in neither pass, so
+    they keep score -1 and count 0. They cover ground where no junction seeded a tile, yet a
+    junction can still be scored there: scoring uses the whole downloaded OSM graph and tiling
+    the graph trimmed to the data's hull, so a 3-way junction near the edge with a leg leaving
+    the hull has 2 legs when tiling and seeds no tile. Its polygon reaches an intersection tile
+    only through the overlap pass, or no tile at all.
+    """
     output = tiles.copy().reset_index(drop=True)
     output["tra_score"] = -1.0
     output["intersection_count"] = 0
-    if intersections.empty or output.empty:
+    targets = output
+    if TILE_KIND_COLUMN in output.columns:
+        targets = output[output[TILE_KIND_COLUMN] != FALLBACK_TILE_KIND]
+    if intersections.empty or targets.empty:
         return output
 
     intersections = intersections.to_crs(output.crs).reset_index(drop=True)
     points = intersections[["geometry", "tra_score"]].copy()
     points["geometry"] = points.geometry.representative_point()
-    joined = gpd.sjoin(points, output[["geometry"]], how="inner", predicate="intersects")
-    missing = output.index.difference(joined["index_right"].unique())
+    joined = gpd.sjoin(points, targets[["geometry"]], how="inner", predicate="intersects")
+    missing = targets.index.difference(joined["index_right"].unique())
     if len(missing):
         overlaps = gpd.sjoin(
             intersections[["geometry", "tra_score"]], output.loc[missing, ["geometry"]],
