@@ -31,6 +31,13 @@ class ServiceBusService:
         return cls._instance
 
     def __init__(self) -> None:
+
+        # Keep Service Bus receiver and lock renewal in the parent process while
+        # long-running formatting work runs in a Linux forked child process.
+        os.environ["TOPIC_CALLBACK_EXECUTION_MODE"] = "process"
+        os.environ["TOPIC_CALLBACK_PROCESS_START_METHOD"] = "fork"
+        os.environ["TOPIC_CALLBACK_PROCESS_FALLBACK_MODE"] = "error"
+
         self.config = Config()
         self.core = Core()
         self.incoming_topic = self.core.get_topic(self.config.incoming_topic_name, self.config.max_concurrent_messages)
